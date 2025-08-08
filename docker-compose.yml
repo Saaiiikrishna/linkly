@@ -1,0 +1,97 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: linkly-postgres
+    environment:
+      POSTGRES_DB: linkly_db
+      POSTGRES_USER: linkly_user
+      POSTGRES_PASSWORD: linkly_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - linkly-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: linkly-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - linkly-network
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: linkly-backend
+    environment:
+      - NODE_ENV=development
+      - DATABASE_URL=postgresql://linkly_user:linkly_password@postgres:5432/linkly_db
+      - REDIS_URL=redis://redis:6379
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    networks:
+      - linkly-network
+
+  # AI Service
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: linkly-ai-service
+    environment:
+      - DATABASE_URL=postgresql://linkly_user:linkly_password@postgres:5432/linkly_db
+      - REDIS_URL=redis://redis:6379
+    ports:
+      - "8001:8001"
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./ai-service:/app
+    networks:
+      - linkly-network
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: linkly-frontend
+    environment:
+      - VITE_API_URL=http://localhost:8000
+      - VITE_AI_SERVICE_URL=http://localhost:8001
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+      - ai-service
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - linkly-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  linkly-network:
+    driver: bridge
